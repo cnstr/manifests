@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: website
+  namespace: canister
+  labels:
+    app: com.tale.canister.website
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: com.tale.canister.website
+  template:
+    metadata:
+      labels:
+        app: com.tale.canister.website
+    spec:
+      containers:
+        - name: website
+          image: ghcr.io/cnstr/website:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 3000
+          # The image's "node" user; runAsNonRoot can only verify numeric IDs
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

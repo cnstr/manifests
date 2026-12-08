@@ -19,6 +19,18 @@ spec:
         mode: Terminate
         certificateRefs:
           - name: gw-canister-me-tls
+    # *.canister.me does not match the bare domain, so it needs its own listener
+    - name: https-canister-apex
+      protocol: HTTPS
+      port: 443
+      hostname: canister.me
+      allowedRoutes:
+        namespaces:
+          from: All
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: gw-canister-apex-tls
     - name: https-tale-api
       protocol: HTTPS
       port: 443
