@@ -1,0 +1,7 @@
+suite: iphoneos-arm64/1800
+ranking: 3
+slug: palera1n-strap
+component: main
+uri: https://strap.palera.in
+bootstrap: true
+binary: iphoneos-arm
