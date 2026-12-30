@@ -1,0 +1,7 @@
+suite: iphoneos-arm64e/1800
+ranking: 2
+slug: roothide-procursus
+component: main
+uri: https://roothide.github.io/procursus
+bootstrap: true
+binary: iphoneos-arm64e
