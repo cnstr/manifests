@@ -56,7 +56,7 @@ for (const file of (await readdir('configs/index-list')).sort()) {
   const source = JSON.stringify([repository.uri, repository.suite, repository.component])
   const existing = seenSources.get(source)
   if (existing) {
-    console.warn(`! ${file}: same repository as ${existing}`)
+    errors.push(`${file}: same repository as ${existing}`)
   }
 
   seenSlugs.add(slug)
