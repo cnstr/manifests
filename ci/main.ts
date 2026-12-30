@@ -1,107 +1,109 @@
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { basename, join, resolve } from 'node:path'
-import { parse } from 'yaml'
-
-const configsPath = join('..', 'configs')
-const outputPath = join('..', 'dist')
-await mkdir(outputPath, { recursive: true })
-console.log('> Generating output files...')
-
-const piracyFiles = await readdir(join(configsPath, 'piracy-list'))
-const piracyEndpoints = piracyFiles
-	.map(path => basename(join(configsPath, 'piracy-list', path)))
-	.filter((host, index, array) => {
-		// Filter out potential duplicates and warn
-		if (array.indexOf(host) !== index) {
-			console.log('! %s: duplicate piracy hostname', host)
-			return false
-		}
-
-		return true
-	})
-	.sort() // Sort alphabetically
-
-// Generate the buffer for the output file
-const piracyFile = Buffer.from(JSON.stringify(piracyEndpoints))
-await writeFile(join(outputPath, 'piracy-repositories.json'), piracyFile)
-console.log('> Wrote %s piracy repositories', piracyEndpoints.length)
+import { parseDocument } from 'yaml'
 
 type Repository = {
-	uri: string;
-	slug: string;
-	suite: string;
-	bootstrap: boolean;
-	component?: string;
-	binary?: string;
-	ranking: number;
-	aliases?: string[];
+  uri: string
+  slug: string
+  ranking: number
+  suite?: string
+  component?: string
+  binary?: string
+  bootstrap?: boolean
+  aliases?: string[]
 }
 
-const indexFiles = await readdir(join(configsPath, 'index-list'))
-const indexData = new Array<Repository>()
-
-for await (const file of indexFiles) {
-	const filePath = join(configsPath, 'index-list', file)
-	const fileData = await readFile(filePath, 'utf8')
-	const entry = parse(fileData) as Repository
-
-	if (!entry.suite) {
-		entry.suite = './'
-	}
-
-	if (!entry.bootstrap) {
-		entry.bootstrap = false
-	}
-
-	if (entry.slug.includes(' ')) {
-		console.log('! %s: slug contains a space', entry.slug)
-		continue
-	}
-
-	if (!entry.slug.match(/^[a-zA-Z0-9-_.]+$/)) {
-		console.log('! %s: slug contains invalid characters', entry.slug)
-		continue
-	}
-
-	if (entry.uri.endsWith('/')) {
-		entry.uri = entry.uri.slice(0, -1)
-	}
-
-	if (entry.component && !entry.suite) {
-		console.log('! %s: given a component without a suite', entry.slug)
-		continue
-	}
-
-	if (entry.component && !entry.binary) {
-		console.log('! %s: given a component without a binary', entry.slug)
-		continue
-	}
-
-	// We also want to sort individual keys alphabetically too
-	const alphabetical = Object.fromEntries(Object.keys(entry)
-		.sort()
-		.map(current => [current, (entry as Record<string, unknown>)[current]])) as Repository
-
-	indexData.push(alphabetical)
+// The indexer rejects the whole list if one field has the wrong type
+const fields: Record<string, (value: unknown) => boolean> = {
+  uri: value => isText(value) && /^https?:$/.test(URL.parse(value)?.protocol ?? ''),
+  slug: value => isText(value) && /^[\w.-]+$/.test(value),
+  ranking: value => [1, 2, 3, 4].includes(value as number),
+  suite: isText,
+  component: isText,
+  binary: isText,
+  bootstrap: value => typeof value === 'boolean',
+  aliases: value => Array.isArray(value) && value.every(isText),
 }
 
-indexData.sort((repositoryA, repositoryB) => {
-	const slugA = repositoryA.slug.toLowerCase()
-	const slugB = repositoryB.slug.toLowerCase()
+const errors: string[] = []
+const repositories: Repository[] = []
+const seenSlugs = new Set<string>()
+const seenSources = new Map<string, string>()
 
-	// Sorts repositories alphabetically by slug
-	return slugA < slugB ? -1 : (slugA > slugB ? 1 : 0)
-})
-	.filter((value, index, array) =>
-	// Removes duplicates from the array based on the slug name or URI
-		array.findIndex(subvalue => subvalue.slug === value.slug || subvalue.uri === value.uri) === index
-	)
+for (const file of (await readdir('configs/index-list')).sort()) {
+  const document = parseDocument(await readFile(`configs/index-list/${file}`, 'utf8'))
+  const problems = document.errors.length > 0
+    ? [document.errors[0].message.split('\n')[0]]
+    : findProblems(document.toJS() ?? {})
 
-const indexFile = Buffer.from(JSON.stringify(indexData))
-await writeFile(join(outputPath, 'index-repositories.json'), indexFile)
-console.log('> Wrote %s index repositories', indexData.length)
+  if (problems.length > 0) {
+    errors.push(...problems.map(problem => `${file}: ${problem}`))
+    continue
+  }
 
-// Copy some final files before delegating publishing to Github Actions
-await cp(resolve('canister.png'), join(outputPath, 'canister.png'))
-await cp(resolve('index.html'), join(outputPath, 'index.html'))
-await cp(resolve('index.html'), join(outputPath, '404.html'))
+  const entry: Repository = document.toJS()
+  const repository = {
+    ...entry,
+    uri: entry.uri.replace(/\/$/, ''),
+    suite: entry.suite ?? './',
+    bootstrap: entry.bootstrap ?? false,
+  }
+
+  const slug = repository.slug.toLowerCase()
+  if (seenSlugs.has(slug)) {
+    errors.push(`${file}: duplicate slug ${slug}`)
+  }
+
+  const source = JSON.stringify([repository.uri, repository.suite, repository.component])
+  const existing = seenSources.get(source)
+  if (existing) {
+    console.warn(`! ${file}: same repository as ${existing}`)
+  }
+
+  seenSlugs.add(slug)
+  seenSources.set(source, file)
+
+  // Sorted keys keep the published JSON stable regardless of the YAML order
+  repositories.push(Object.fromEntries(Object.entries(repository).sort()) as Repository)
+}
+
+if (errors.length > 0) {
+  console.error(errors.map(error => `! ${error}`).join('\n'))
+  process.exit(1)
+}
+
+repositories.sort((a, b) => a.slug.toLowerCase() < b.slug.toLowerCase() ? -1 : 1)
+const piracyHosts = (await readdir('configs/piracy-list')).sort()
+
+await mkdir('dist', { recursive: true })
+await writeFile('dist/index-repositories.json', JSON.stringify(repositories))
+await writeFile('dist/piracy-repositories.json', JSON.stringify(piracyHosts))
+await cp('ci/index.html', 'dist/index.html')
+
+console.log(`Wrote ${repositories.length} index and ${piracyHosts.length} piracy repositories`)
+
+function isText(value: unknown): value is string {
+  return typeof value === 'string' && value !== '' && value === value.trim()
+}
+
+function findProblems(entry: Record<string, unknown>) {
+  const problems = ['uri', 'slug', 'ranking']
+    .filter(key => entry[key] === undefined)
+    .map(key => `missing ${key}`)
+
+  for (const [key, value] of Object.entries(entry)) {
+    if (!Object.hasOwn(fields, key)) {
+      problems.push(`unknown key ${key}`)
+      continue
+    }
+
+    if (!fields[key](value)) {
+      problems.push(`invalid ${key}: ${JSON.stringify(value)}`)
+    }
+  }
+
+  if (entry.component && !(entry.suite && entry.binary)) {
+    problems.push('component requires a suite and a binary')
+  }
+
+  return problems
+}

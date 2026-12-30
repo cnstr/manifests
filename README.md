@@ -1,17 +1,12 @@
-<img align="left" src="ci/canister.png" width="128" height="128" />
+<img src="ci/canister.svg" width="72" alt="Canister">
 
-# cnstr/manifests
-**Authoritative source of information for [Canister](https://canister.me)**
-<br />
-<br />
+# Canister Manifests
 
-One of Canister's main focuses as a product is to maintain a level of transparency about the information it uses and distributes. This repository is a part of that and includes many of the core bits of data required for Canister to function.
-*Please note that it is recommended you use the API to acquire this information rather than the raw files.*
-<br />
+The repository lists that power [Canister](https://canister.me).
 
-### Manifests
-- **Indexed Repositories**: List of repositories and the necessary information for Canister to index them
-- **Piracy Repositories**: List of blacklisted repositories that power Canister's piracy API
+- [`configs/index-list`](configs/index-list): repositories Canister indexes
+- [`configs/piracy-list`](configs/piracy-list): hosts flagged for piracy
 
-### Contributing
-See the [Contributing Guide](CONTRIBUTING.md) to get started.
+Building something? Use the [API](https://canister.me/docs) instead of the raw files.
+
+To add or change a repository, see the [contributing guide](CONTRIBUTING.md).
